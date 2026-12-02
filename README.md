@@ -4,7 +4,8 @@ Trabalho final da disciplina de Large Language Models da UFCG, trilha de
 pós-graduação, individual. Um GPT-2 é treinado do zero no corpus de introduções
 de trabalhos acadêmicos da UFCG, e quatro treinos são comparados sob o mesmo
 orçamento de tokens: o vanilla, duas variantes de Mixture of Experts e uma
-variante com RoPE.
+variante com RoPE. Um quinto treino repete o vanilla com três épocas, para
+medir quanto do ganho ainda vem só de mais tokens.
 
 Entrega: 14 de dezembro de 2026, 23:59.
 
@@ -18,6 +19,7 @@ Entrega: 14 de dezembro de 2026, 23:59.
 | 3. Treino | concluída; as quatro otimizações medidas na T4 |
 | 4. Benchmark | concluída |
 | 5. E1 vanilla | concluída |
+| 5b. E5, três épocas | treinado e avaliado |
 | 6. MoE | duas variantes treinadas e analisadas |
 | 7. RoPE | concluída, com a extrapolação de contexto |
 | 8. Avaliação | os quatro BPB medidos e o roteamento analisado |
@@ -28,27 +30,34 @@ desenho experimental e os tempos estão em [PLANO.md](PLANO.md).
 
 ## Experimentos
 
-Todos usam o tokenizador de referência de 16k, contexto de 256 tokens,
-27,4M tokens de treino e semente 123. Os quatro treinos rodaram em 20/11/2026
-na T4 do Colab, 837 passos cada, em 5 a 7 minutos.
+E1 a E4 usam o tokenizador de referência de 16k, contexto de 256 tokens,
+27,4M tokens de treino e semente 123, 837 passos cada, em 5 a 7 minutos na T4
+do Colab. O E5 repete o E1 com 2511 passos, ou 82,3M tokens, cerca de três
+épocas, em 15 minutos.
 
 | ID | Modelo | Parâmetros totais / ativos | Loss val | BPB val | Log |
 |---|---|---|---|---|---|
 | E1 | vanilla otimizado | 11,41M / 11,41M | 4,9350 | 1,4231 | `logs/e1_vanilla.csv` |
-| E2 | MoE, 8 especialistas, top-2, h=512 | 17,73M / 11,42M | 4,8871 | 1,4093 | `logs/e2_moe_h512.csv` |
+| E2 | MoE, 8 especialistas, top-2, h=512 | 17,73M / 11,42M | 4,8820 | 1,4078 | `logs/e2_moe_h512.csv` |
 | E3 | MoE, 8 especialistas, top-2, h=128 | 11,43M / 9,85M | 4,9173 | 1,4180 | `logs/e3_moe_h128.csv` |
 | E4 | RoPE | 11,35M / 11,35M | 4,6892 | 1,3522 | `logs/e4_rope.csv` |
+| E5 | vanilla, três épocas | 11,41M / 11,41M | 4,0831 | 1,1774 | `logs/e5_vanilla_3ep.csv` |
 
 A perda e o BPB são da partição de validação inteira, 1.575.936 tokens e
 7.884.234 bytes, medidos por `src/evaluate.py` a partir do checkpoint final. Os
 JSONs de cada avaliação estão em `logs/`. O RoPE reduz o BPB em 5,0% em relação
-ao vanilla; as duas variantes de MoE ficam 1,0% e 0,4% abaixo, com menos
+ao vanilla; as duas variantes de MoE ficam 1,1% e 0,4% abaixo, com menos
 parâmetros ativos na segunda do que o vanilla tem.
 
-A coluna `loss_val` do CSV de treino lê cerca de 0,008 acima desta tabela. Os
-CSVs foram gerados antes da correção do peso do último lote parcial na função
-de validação; a tabela e os JSONs vêm de `evaluate.py`, que sempre ponderou por
-token. Um novo treino com o código atual reproduz os valores da tabela.
+O E5 não entra na comparação de arquitetura, porque viu três vezes mais tokens:
+seu BPB fica 17,3% abaixo do E1. A curva de validação ainda desce no fim, de
+4,0986 no passo 2259 para 4,0837 no 2510, então mais épocas continuariam
+rendendo, em ritmo decrescente.
+
+Os CSVs do E1 e do E3 leem cerca de 0,008 acima desta tabela. Foram gerados em
+20/11, antes da correção do peso do último lote parcial na função de validação;
+a tabela e os JSONs vêm de `evaluate.py`, que sempre ponderou por token. Os CSVs
+do E2, do E4 e do E5, gerados com o código atual, fecham iguais à avaliação.
 
 ## Extrapolação de contexto
 
@@ -58,7 +67,7 @@ linha por posição vista no treino, e não existe linha 512; o RoPE gira Q e K
 com um ângulo calculado a partir do índice da posição, que continua definido.
 
 A perda do RoPE sobe pouco com a janela maior: 4,6883 em 256, 4,7053 em 512 e
-4,7591 em 1024, ou 0,4% e 1,5% acima. O modelo não ganha com mais contexto,
+4,7590 em 1024, ou 0,4% e 1,5% acima. O modelo não ganha com mais contexto,
 porque nunca foi treinado nele, e é isso que a medição separa: o mecanismo
 aceita a janela, o modelo não a aproveita.
 
@@ -84,10 +93,10 @@ centrada em 12,5%; a entropia normalizada por bloco; e a repartição dos dez
 tokens mais frequentes no bloco 0. A tabela resumo sai em
 `tabelas/roteamento.tex`.
 
-Nenhuma das duas variantes colapsa. A fatia fica entre 0,092 e 0,159, contra
-0,125 do valor justo, e a entropia entre 0,69 e 0,81. A especialização por
-token é forte mesmo assim: no E2, 60% dos despachos de ` de` vão para o
-especialista 4 do bloco 0, e 33% dos da vírgula vão para o especialista 0.
+Nenhuma das duas variantes colapsa. A fatia fica entre 0,090 e 0,159, contra
+0,125 do valor justo, e a entropia entre 0,68 e 0,80. A especialização por
+token é forte mesmo assim: no E2, 61% dos despachos de ` de` no bloco 0 vão
+para o especialista 4, e 27% dos da vírgula vão para o especialista 1.
 
 ## Estrutura
 
@@ -155,16 +164,25 @@ O runner retoma do último checkpoint sozinho. Para recomeçar do zero, apague
 
 ## Checkpoints e hashes
 
-Treinados em 20/11/2026, na T4 do Colab, 837 passos e 27.426.816 tokens cada. O
-corpus tem partição de treino e de validação, sem partição de teste; todo BPB
-reportado é de validação.
+E1 e E3 foram treinados em 20/11/2026 e o E2 e o E4 em 02/12/2026, na T4 do
+Colab, porque os checkpoints originais das duas variantes se perderam; os
+quatro usaram 837 passos e 27.426.816 tokens. O E5, também de 02/12/2026, usou
+2511 passos e 82.280.448 tokens. O corpus tem partição de treino e de
+validação, sem partição de teste; todo BPB reportado é de validação.
 
 | Modelo | Arquivo | SHA-256 | Loss val | BPB validação |
 |---|---|---|---|---|
 | E1 | `e1_vanilla_ultimo.pt` | `51d1179b5007aa05176d43759e57e05a9d978e02524a32cc64a0298d137e08fb` | 4,9350 | 1,4231 |
-| E2 | `e2_moe_h512_ultimo.pt` | `b42674cf8e32bdc41fe13b4325b0c44e257510f235db5e5b709d71f5d163b92d` | 4,8871 | 1,4093 |
+| E2 | `e2_moe_h512_ultimo.pt` | `0015e4d503c7cc812ba819ee317e131d1548d6e440b2ffd04239011a030a9ac6` | 4,8820 | 1,4078 |
 | E3 | `e3_moe_h128_ultimo.pt` | `a354e2a40ba3a3e0959205f4bb19541c4fa5ab3066e00229e772c6eecf6b2723` | 4,9173 | 1,4180 |
-| E4 | `e4_rope_ultimo.pt` | `3ae40e8cc60b96f85935c846bf2f858e778dbc33eb2a90d1c65d7d2832808a41` | 4,6892 | 1,3522 |
+| E4 | `e4_rope_ultimo.pt` | `bc7c89824ffd65cdf14816f92e1579268abfe0d88cec508b23bf7cc79c73339c` | 4,6892 | 1,3522 |
+| E5 | `e5_vanilla_3ep_ultimo.pt` | `8426d24f2a24951c8ac81255f83e72f5c84731552094fcda17f48e68dfd46a31` | 4,0831 | 1,1774 |
+
+O retreino do E4 reproduziu a perda de 20/11 até a sexta casa decimal. O do E2
+fechou 0,005 abaixo, diferença pequena mas acima do erro de medição do E4. A
+causa provável está no roteamento: o top-2 decide por `argmax`, e uma diferença
+numérica mínima entre sessões pode trocar o especialista escolhido no início do
+treino e mudar a trajetória. O E4 não tem roteamento e não sofre disso.
 
 ## Documentos
 

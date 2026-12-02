@@ -3,46 +3,53 @@
   "split": "val",
   "contextos": [
     {
+      "experimento": "e4_rope",
+      "split": "val",
       "contexto": 128,
       "contexto_de_treino": 256,
       "janelas": 12313,
       "tokens_avaliados": 1572864,
       "bytes_avaliados": 7870583,
-      "loss": 4.7033,
-      "perplexidade": null,
-      "bpb": 1.356
+      "loss": 4.7033436720569926,
+      "perplexidade": 110.31541503853654,
+      "bpb": 1.3560182102586542
     },
     {
+      "experimento": "e4_rope",
+      "split": "val",
       "contexto": 256,
       "contexto_de_treino": 256,
       "janelas": 6156,
       "tokens_avaliados": 1572864,
       "bytes_avaliados": 7870583,
-      "loss": 4.6883,
-      "perplexidade": null,
-      "bpb": 1.3517
+      "loss": 4.688272640109062,
+      "perplexidade": 108.66531349369572,
+      "bpb": 1.3516730900221299
     },
     {
+      "experimento": "e4_rope",
+      "split": "val",
       "contexto": 512,
       "contexto_de_treino": 256,
       "janelas": 3078,
       "tokens_avaliados": 1572864,
       "bytes_avaliados": 7870583,
-      "loss": 4.7053,
-      "perplexidade": null,
-      "bpb": 1.3566
+      "loss": 4.7053264031807585,
+      "perplexidade": 110.53435782597802,
+      "bpb": 1.3565898502869698
     },
     {
+      "experimento": "e4_rope",
+      "split": "val",
       "contexto": 1024,
       "contexto_de_treino": 256,
       "janelas": 1539,
       "tokens_avaliados": 1572864,
       "bytes_avaliados": 7870583,
-      "loss": 4.7591,
-      "perplexidade": null,
-      "bpb": 1.3721
+      "loss": 4.759042471647263,
+      "perplexidade": 116.63419186766357,
+      "bpb": 1.3720766979644698
     }
   ],
-  "horario": "2026-11-20T23:50:30",
-  "fonte": "console do Colab, transcrito da saida de src.extrapolacao em 2026-11-20"
+  "horario": "2026-12-02T23:31:59"
 }
