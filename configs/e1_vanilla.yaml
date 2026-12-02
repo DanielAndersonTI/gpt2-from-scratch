@@ -1,4 +1,4 @@
-﻿# E1 — baseline: GPT-2 do livro com o pipeline otimizado.
+# E1 — baseline: GPT-2 do livro com o pipeline otimizado.
 # Todos os experimentos usam este arquivo como referência: mesmo tokenizador,
 # mesmo contexto, mesmo orçamento de 27.426.816 tokens, mesma semente.
 # A única diferença entre os arquivos é a arquitetura.
@@ -59,4 +59,4 @@ logging:
   prompts:
     - "Nos últimos anos,"
     - "Este trabalho tem como objetivo"
-    - "No semiárido paraibano,"
+    - "No contexto brasileiro,"

@@ -88,20 +88,50 @@ def bits_por_byte(
     )
 
 
-def carregar_modelo(caminho: str | Path, device: torch.device) -> tuple[torch.nn.Module, object]:
-    """Reconstrói o modelo a partir do checkpoint, sem precisar do YAML.
+def carregar_checkpoint(
+    caminho: str | Path, device: torch.device
+) -> tuple[torch.nn.Module, object, dict]:
+    """Reconstrói o modelo a partir do checkpoint e devolve o estado cru.
 
     A configuração inteira viaja dentro do checkpoint. É o que permite avaliar
     um modelo treinado semanas antes sem lembrar em que arquivo ele foi
-    definido.
+    definido. O dicionário cru serve para ler o passo sem carregar o arquivo
+    duas vezes.
     """
-    checkpoint = torch.load(caminho, map_location="cpu", weights_only=False)
-    cfg = config_from_dict(checkpoint["config"])
+    estado = torch.load(caminho, map_location="cpu", weights_only=False)
+    cfg = config_from_dict(estado["config"])
     model = GPTModel(cfg.model, sdpa=cfg.training.sdpa)
-    model.load_state_dict(checkpoint["modelo"])
+    model.load_state_dict(estado["modelo"])
     model.to(device)
     model.eval()
+    return model, cfg, estado
+
+
+def carregar_modelo(caminho: str | Path, device: torch.device) -> tuple[torch.nn.Module, object]:
+    """Reconstrói o modelo a partir do checkpoint, sem precisar do YAML."""
+    model, cfg, _ = carregar_checkpoint(caminho, device)
     return model, cfg
+
+
+def _preparar_avaliacao(
+    caminho_checkpoint: str | Path,
+    device: str,
+    work_dir: str | Path | None,
+):
+    """Dispositivo, modelo, configuração, tokenizador e estado do checkpoint.
+
+    `work_dir` tem precedência sobre o do checkpoint. É o que permite avaliar no
+    computador local um modelo treinado no Drive do Colab, que grava o caminho
+    `/content/drive/...` dentro do checkpoint.
+    """
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    dispositivo = torch.device(device)
+    model, cfg, estado = carregar_checkpoint(caminho_checkpoint, dispositivo)
+    if work_dir is not None:
+        cfg = replace(cfg, run=replace(cfg.run, work_dir=str(work_dir)))
+    tokenizer = TokenizadorUFCG(localizar_corpus(cfg.run.work_dir).tokenizer)
+    return dispositivo, model, cfg, tokenizer, estado
 
 
 def avaliar_checkpoint(
@@ -112,21 +142,11 @@ def avaliar_checkpoint(
     saida: str | Path | None = None,
     work_dir: str | Path | None = None,
 ) -> dict:
-    """Calcula os números finais e, se pedido, grava um JSON.
-
-    `work_dir` tem precedência sobre o do checkpoint. É o que permite avaliar no
-    computador local um modelo treinado no Drive do Colab, que grava o caminho
-    `/content/drive/...` dentro do checkpoint.
-    """
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    dispositivo = torch.device(device)
-
-    model, cfg = carregar_modelo(caminho_checkpoint, dispositivo)
-    if work_dir is not None:
-        cfg = replace(cfg, run=replace(cfg.run, work_dir=str(work_dir)))
+    """Calcula os números finais da partição e, se pedido, grava um JSON."""
+    dispositivo, model, cfg, tokenizer, estado = _preparar_avaliacao(
+        caminho_checkpoint, device, work_dir
+    )
     corpus = localizar_corpus(cfg.run.work_dir)
-    tokenizer = TokenizadorUFCG(corpus.tokenizer)
     ids = preparar(split, corpus, tokenizer, cfg.abspath(cfg.data.preprocessed_dir)).ids
 
     loader = criar_dataloader(
@@ -148,7 +168,7 @@ def avaliar_checkpoint(
         "experimento": cfg.run.name,
         "split": split,
         "checkpoint": str(caminho_checkpoint),
-        "passos_treinados": int(torch.load(caminho_checkpoint, map_location="cpu", weights_only=False)["passo"]),
+        "passos_treinados": int(estado["passo"]),
         "parametros": model.contar_parametros(),
         "parametros_ativos": model.contar_parametros_ativos(),
         "loss": perda,
@@ -168,10 +188,98 @@ def avaliar_checkpoint(
     return resultado
 
 
+def avaliar_texto(
+    caminho_texto: str | Path,
+    caminho_checkpoint: str | Path,
+    device: str = "auto",
+    max_lotes: int | None = None,
+    saida: str | Path | None = None,
+    work_dir: str | Path | None = None,
+) -> dict:
+    """BPB de um arquivo de texto externo, no mesmo critério da validação.
+
+    O arquivo é lido como UTF-8 e tokenizado com o tokenizador do checkpoint,
+    para que o número seja comparável ao do relatório. As janelas têm o tamanho
+    do contexto de treino e não se sobrepõem, e a conta é a mesma função
+    `bits_por_byte` usada na validação.
+
+    O denominador são os bytes dos tokens avaliados, e não os do arquivo
+    inteiro: a cauda que não completa uma janela fica de fora, como na
+    validação. Os dois totais vão no resultado, para a diferença ficar visível.
+    """
+    caminho_texto = Path(caminho_texto)
+    texto = caminho_texto.read_text(encoding="utf-8")
+    dispositivo, model, cfg, tokenizer, estado = _preparar_avaliacao(
+        caminho_checkpoint, device, work_dir
+    )
+
+    ids = tokenizer.encode(texto)
+    contexto = cfg.data.context_length
+    if len(ids) <= contexto:
+        raise ValueError(
+            f"o arquivo tem {len(ids)} tokens, insuficiente para uma janela de "
+            f"{contexto}; a primeira janela precisa de {contexto + 1}"
+        )
+
+    loader = criar_dataloader(
+        ids,
+        batch_size=cfg.data.batch_size,
+        max_length=contexto,
+        stride=cfg.data.stride,
+        shuffle=False,
+        drop_last=False,
+        num_workers=cfg.data.num_workers,
+        seed=cfg.run.seed,
+    )
+
+    bpb, perda, ppl, n_tokens, n_bytes = bits_por_byte(
+        model, loader, dispositivo, bytes_por_token(tokenizer), max_lotes
+    )
+
+    resultado = {
+        "experimento": cfg.run.name,
+        "split": "texto",
+        "arquivo": str(caminho_texto),
+        "checkpoint": str(caminho_checkpoint),
+        "passos_treinados": int(estado["passo"]),
+        "parametros": model.contar_parametros(),
+        "parametros_ativos": model.contar_parametros_ativos(),
+        "contexto": contexto,
+        "tokens_no_arquivo": len(ids),
+        "bytes_do_arquivo": len(texto.encode("utf-8")),
+        "loss": perda,
+        "perplexidade": ppl,
+        "bpb": bpb,
+        "tokens_avaliados": n_tokens,
+        "bytes_avaliados": n_bytes,
+        "horario": utc_now(),
+    }
+
+    if saida is not None:
+        destino = Path(saida)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(json.dumps(resultado, indent=2, ensure_ascii=False))
+    return resultado
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(description="Avalia um checkpoint: loss, perplexidade e BPB.")
+    p = argparse.ArgumentParser(
+        description="Avalia um checkpoint: loss, perplexidade e BPB da validação ou de um arquivo."
+    )
     p.add_argument("--checkpoint", required=True)
-    p.add_argument("--split", default="val", choices=["train", "val"])
+    p.add_argument(
+        "--split",
+        default=None,
+        choices=["train", "val"],
+        help="partição do corpus; o padrão é val",
+    )
+    p.add_argument(
+        "--texto",
+        default=None,
+        help="arquivo de texto externo, por exemplo o teste liberado depois do prazo",
+    )
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     p.add_argument("--max-lotes", type=int, default=None)
     p.add_argument(
@@ -182,9 +290,22 @@ def main() -> None:
     p.add_argument("--saida", default=None, help="caminho do JSON de resultado")
     args = p.parse_args()
 
+    if args.texto and args.split:
+        p.error("use --texto ou --split, não os dois")
+    if args.texto:
+        avaliar_texto(
+            args.texto,
+            args.checkpoint,
+            device=args.device,
+            max_lotes=args.max_lotes,
+            saida=args.saida,
+            work_dir=args.work_dir,
+        )
+        return
+
     avaliar_checkpoint(
         args.checkpoint,
-        split=args.split,
+        split=args.split or "val",
         device=args.device,
         max_lotes=args.max_lotes,
         saida=args.saida,

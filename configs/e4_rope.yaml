@@ -1,4 +1,4 @@
-﻿# E4 — RoPE: posição por rotação, no lugar do embedding posicional aprendido.
+# E4 — RoPE: posição por rotação, no lugar do embedding posicional aprendido.
 # As matrizes de posição (65.536 parâmetros) saem do modelo e a posição entra
 # girando Q e K. O modelo fica com 11,35M de parâmetros, praticamente o mesmo
 # total do E1, e ganha a capacidade de extrapolar para contextos maiores.
@@ -57,4 +57,4 @@ logging:
   prompts:
     - "Nos últimos anos,"
     - "Este trabalho tem como objetivo"
-    - "No semiárido paraibano,"
+    - "No contexto brasileiro,"

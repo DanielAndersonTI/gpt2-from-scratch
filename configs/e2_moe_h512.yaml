@@ -1,4 +1,4 @@
-﻿# E2 — Mixture of Experts com oito especialistas, top-2, h=512.
+# E2 — Mixture of Experts com oito especialistas, top-2, h=512.
 # Cada token ativa 2 dos 8 especialistas. A largura dos especialistas foi
 # escolhida para que o custo por token fique próximo do E1: 11,42M ativos
 # contra 11,41M do baseline. Espera-se aprender mais por token gasto, porque a
@@ -61,4 +61,4 @@ logging:
   prompts:
     - "Nos últimos anos,"
     - "Este trabalho tem como objetivo"
-    - "No semiárido paraibano,"
+    - "No contexto brasileiro,"

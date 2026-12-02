@@ -1,8 +1,8 @@
 """Testes da avaliação.
 
 O que está sendo garantido: a conta de bits por byte é a mesma do notebook do
-professor, byte a byte, e o avaliador reconstrói o modelo a partir do
-checkpoint sem depender do YAML.
+professor, byte a byte, o avaliador reconstrói o modelo a partir do checkpoint
+sem depender do YAML, e a avaliação de arquivo externo usa o mesmo critério.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 from apoio import config_sintetica
 from src.data import criar_dataloader, localizar_corpus, preparar, TokenizadorUFCG
-from src.evaluate import avaliar_checkpoint, bits_por_byte, bytes_por_token
+from src.evaluate import avaliar_checkpoint, avaliar_texto, bits_por_byte, bytes_por_token
 from src.model import GPTModel
 from src.seeds import set_seed
 from src.train import treinar
@@ -100,3 +100,34 @@ def test_avaliar_checkpoint_reconstroi_e_grava_json(projeto_sintetico, tmp_path)
     assert resultado["parametros"] > 0
     assert 0 < resultado["bpb"] < 100
     assert json.loads(saida.read_text(encoding="utf-8"))["bpb"] == resultado["bpb"]
+
+
+def test_avaliar_texto_mede_arquivo_externo(projeto_sintetico, tmp_path):
+    """O arquivo externo passa pelo mesmo `bits_por_byte` da validação."""
+    raiz, vocab = projeto_sintetico
+    cfg = config_sintetica(raiz, vocab, max_steps=4)
+    resumo = treinar(cfg, log_every=2)
+
+    corpus = localizar_corpus(cfg.run.work_dir)
+    tokenizer = TokenizadorUFCG(corpus.tokenizer)
+    ids = preparar("val", corpus, tokenizer, cfg.abspath(cfg.data.preprocessed_dir)).ids
+    arquivo = tmp_path / "texto.txt"
+    arquivo.write_text(
+        tokenizer.decode(ids[: 3 * cfg.data.context_length]), encoding="utf-8"
+    )
+
+    resultado = avaliar_texto(arquivo, resumo["checkpoint"], device="cpu")
+
+    assert resultado["split"] == "texto"
+    assert resultado["experimento"] == "teste"
+    assert resultado["contexto"] == cfg.data.context_length
+    assert resultado["tokens_no_arquivo"] > cfg.data.context_length
+    assert 0 < resultado["bpb"] < 100
+    # A cauda que não completa uma janela fica de fora, como na validação.
+    assert resultado["tokens_avaliados"] <= resultado["tokens_no_arquivo"]
+    assert resultado["bytes_avaliados"] <= resultado["bytes_do_arquivo"]
+
+    curto = tmp_path / "curto.txt"
+    curto.write_text(tokenizer.decode(ids[:3]), encoding="utf-8")
+    with pytest.raises(ValueError, match="insuficiente"):
+        avaliar_texto(curto, resumo["checkpoint"], device="cpu")

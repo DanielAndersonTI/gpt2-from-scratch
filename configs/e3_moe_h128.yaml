@@ -1,4 +1,4 @@
-﻿# E3 — Mixture of Experts com oito especialistas, top-2, h=128.
+# E3 — Mixture of Experts com oito especialistas, top-2, h=128.
 # A largura foi reduzida para que o total de parâmetros fique próximo do E1:
 # 11,43M totais contra 11,41M do baseline, com apenas 9,85M ativos por token.
 # É o teste de eficiência: mesma memória de modelo, menos conta por token.
@@ -59,4 +59,4 @@ logging:
   prompts:
     - "Nos últimos anos,"
     - "Este trabalho tem como objetivo"
-    - "No semiárido paraibano,"
+    - "No contexto brasileiro,"

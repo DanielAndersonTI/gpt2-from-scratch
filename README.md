@@ -137,6 +137,10 @@ python -m src.run_session --config configs/e1_vanilla.yaml --max-hours 3
 python -m src.evaluate --checkpoint checkpoints/e1_vanilla_ultimo.pt \
     --saida logs/e1_avaliacao.json
 
+# 6b. BPB de um arquivo de texto externo, no teste liberado depois do prazo
+python -m src.evaluate --checkpoint checkpoints/e1_vanilla_ultimo.pt \
+    --texto teste.txt --saida logs/e1_avaliacao_teste.json
+
 # 7. Amostras de texto
 python -m src.generate --checkpoint checkpoints/e1_vanilla_ultimo.pt \
     --temperature 0.8 --top-k 50 --top-p 0.95

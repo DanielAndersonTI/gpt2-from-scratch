@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 
 import torch
 
@@ -121,6 +122,11 @@ def main() -> None:
     p.add_argument("--top-p", type=float, default=0.95)
     p.add_argument("--seed", type=int, default=123)
     p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    p.add_argument(
+        "--work-dir",
+        default=None,
+        help="sobrepõe o diretório de trabalho gravado no checkpoint",
+    )
     p.add_argument("--saida", default=None, help="arquivo JSONL com as amostras")
     args = p.parse_args()
 
@@ -130,6 +136,8 @@ def main() -> None:
 
     set_seed(args.seed, deterministic=False)
     model, cfg = carregar_modelo(args.checkpoint, torch.device(device))
+    if args.work_dir is not None:
+        cfg = replace(cfg, run=replace(cfg.run, work_dir=args.work_dir))
     corpus = localizar_corpus(cfg.run.work_dir)
     tokenizer = TokenizadorUFCG(corpus.tokenizer)
 
