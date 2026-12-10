@@ -188,10 +188,26 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-O navegador abre em `http://localhost:8501`. A pasta dos checkpoints é escolhida
-na barra lateral e já vem preenchida com a primeira existente entre
-`checkpoints/` e as cópias do Drive em `Meu Drive/LLM_Final/checkpoints`. A aba
-"BPB de um texto" aceita texto colado e devolve o mesmo número do `evaluate.py`.
+O navegador abre em `http://localhost:8501`, numa tela de conversa: o texto
+digitado no rodapé vira o começo de uma mensagem e a continuação do modelo
+aparece como resposta. O botão "Settings", no topo, abre o painel com a pasta e
+o arquivo de checkpoint, a temperatura, o top-k, o top-p, o número de tokens e a
+semente; os valores ficam guardados enquanto a sessão durar. O botão "Measure
+BPB" mede um texto colado e devolve o mesmo número do `evaluate.py`. A pasta dos
+checkpoints já vem preenchida com a primeira existente entre `checkpoints/` e as
+cópias do Drive em `Meu Drive/LLM_Final/checkpoints`.
+
+O texto da interface é em inglês. O tema claro fica fixo em
+`.streamlit/config.toml`: sem ele o Streamlit segue o modo escuro do navegador e
+os botões e o campo de escrita ficam escuros com rótulo escuro. O arquivo
+também esconde a barra do Streamlit, o botão de publicação e o indicador de
+execução.
+
+As cores seguem a página institucional da UFCG: azul `#2864AE`, amarelo
+`#FABD10` e laranja `#EF5E25`. O site do Virtus não publica manual de marca, e a
+paleta oficial da universidade não foi encontrada em documento público. Os
+tokens ficam no início do CSS de `app.py`, num único bloco `:root`, para trocar
+a paleta sem procurar cor no resto do arquivo.
 
 ## Checkpoints e hashes
 

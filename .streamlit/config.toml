@@ -1,0 +1,15 @@
+# Tema fixo da interface: sem isto o Streamlit segue o tema do navegador e,
+# no modo escuro, os botões e o campo de escrita ficam pretos com texto escuro.
+[theme]
+base = "light"
+primaryColor = "#2864AE"
+backgroundColor = "#F4F7FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1F2933"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
