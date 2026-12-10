@@ -10,3 +10,5 @@ pyarrow>=17
 matplotlib>=3.8
 pyyaml>=6.0
 tqdm>=4.66
+# Só para a interface local (app.py). O treino e a avaliação não dependem dela.
+streamlit>=1.36

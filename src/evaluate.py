@@ -24,7 +24,15 @@ import torch
 import torch.nn.functional as F
 
 from src.config import config_from_dict
-from src.data import criar_dataloader, localizar_corpus, preparar, TokenizadorUFCG
+from src.data import (
+    EOT,
+    SEP,
+    criar_dataloader,
+    localizar_corpus,
+    localizar_tokenizador,
+    preparar,
+    TokenizadorUFCG,
+)
 from src.logging_utils import utc_now
 from src.model import GPTModel
 
@@ -117,12 +125,16 @@ def _preparar_avaliacao(
     caminho_checkpoint: str | Path,
     device: str,
     work_dir: str | Path | None,
+    caminho_tokenizador: str | Path | None = None,
 ):
     """Dispositivo, modelo, configuração, tokenizador e estado do checkpoint.
 
     `work_dir` tem precedência sobre o do checkpoint. É o que permite avaliar no
     computador local um modelo treinado no Drive do Colab, que grava o caminho
     `/content/drive/...` dentro do checkpoint.
+
+    Sem corpus na máquina, o tokenizador vem de `tokenizer_16k/` do repositório,
+    ou do caminho passado em `caminho_tokenizador`.
     """
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -130,8 +142,95 @@ def _preparar_avaliacao(
     model, cfg, estado = carregar_checkpoint(caminho_checkpoint, dispositivo)
     if work_dir is not None:
         cfg = replace(cfg, run=replace(cfg.run, work_dir=str(work_dir)))
-    tokenizer = TokenizadorUFCG(localizar_corpus(cfg.run.work_dir).tokenizer)
+    tokenizer = TokenizadorUFCG(localizar_tokenizador(cfg.run.work_dir, caminho_tokenizador))
     return dispositivo, model, cfg, tokenizer, estado
+
+
+def texto_para_ids(
+    tokenizer: TokenizadorUFCG, texto: str, formato: str = "auto"
+) -> list[int]:
+    """Ids de um texto externo, no formato em que o corpus foi tokenizado.
+
+    `auto` escolhe sozinho: se o arquivo tem o marcador `<|endoftext|>` entre
+    documentos, usa `linhas`; se não tem, lê corrido. O professor pode entregar
+    o teste nos dois formatos, e o padrão não deve depender de adivinhação.
+
+    `corrido` lê o arquivo como veio. `linhas` reproduz a codificação do corpus:
+    separa os documentos pelo marcador quando ele existe e, quando não existe,
+    trata cada linha como um documento. Cada documento é codificado
+    separadamente e recebe o `<|endoftext|>` no fim, como em `pre_tokenizar`, e
+    as linhas que são só o marcador são descartadas. Codificar o arquivo inteiro
+    de uma vez deixaria o BPE fundir caracteres entre o fim de um documento e o
+    começo do outro, e o número sairia diferente do da validação. O texto de
+    cada documento é preservado, com os espaços, porque eles contam bytes.
+    """
+    if formato == "auto":
+        formato = "linhas" if SEP in texto else "corrido"
+
+    if formato == "linhas":
+        if SEP in texto:
+            documentos = [doc for doc in texto.split(SEP) if doc.strip()]
+        else:
+            documentos = [
+                linha for linha in texto.splitlines() if linha.strip() and linha.strip() != EOT
+            ]
+        ids: list[int] = []
+        for documento in documentos:
+            ids.extend(tokenizer.encode(documento))
+            ids.append(tokenizer.eot_id)
+        return ids
+    return tokenizer.encode(texto)
+
+
+def bpb_de_ids(
+    model: torch.nn.Module,
+    cfg,
+    dispositivo: torch.device,
+    tokenizer: TokenizadorUFCG,
+    ids: list[int],
+    max_lotes: int | None = None,
+    num_workers: int | None = None,
+    lote: int | None = None,
+) -> tuple[float, float, float, int, int]:
+    """BPB de uma sequência de ids, em janelas do contexto de treino.
+
+    É a mesma conta da validação, e por isso serve tanto ao arquivo externo
+    quanto à interface: os números saem comparáveis aos do relatório.
+
+    `num_workers` sobrepõe o da configuração. A interface passa zero, porque o
+    Streamlit roda o script numa thread e, no Windows, os processos do
+    DataLoader não conseguem ser criados a partir dela.
+
+    `lote` sobrepõe o lote da configuração. Em CPU o padrão cai para 16 janelas,
+    porque os logits de um lote de 128 por 256 tokens por 16 mil de vocabulário
+    ocupam 2,1 GB em `float32`: é memória demais para um notebook, que engasga
+    com a página aberta e uma avaliação ao mesmo tempo. O resultado não muda,
+    porque a soma da perda é por token e não por lote.
+    """
+    contexto = cfg.data.context_length
+    if len(ids) <= contexto:
+        raise ValueError(
+            f"a sequência tem {len(ids)} tokens, insuficiente para uma janela de "
+            f"{contexto}; a primeira janela precisa de {contexto + 1}"
+        )
+
+    if lote is None:
+        lote = cfg.data.batch_size
+        if dispositivo.type == "cpu":
+            lote = min(lote, 16)
+
+    loader = criar_dataloader(
+        ids,
+        batch_size=lote,
+        max_length=contexto,
+        stride=cfg.data.stride,
+        shuffle=False,
+        drop_last=False,
+        num_workers=cfg.data.num_workers if num_workers is None else num_workers,
+        seed=cfg.run.seed,
+    )
+
+    return bits_por_byte(model, loader, dispositivo, bytes_por_token(tokenizer), max_lotes)
 
 
 def avaliar_checkpoint(
@@ -141,27 +240,17 @@ def avaliar_checkpoint(
     max_lotes: int | None = None,
     saida: str | Path | None = None,
     work_dir: str | Path | None = None,
+    caminho_tokenizador: str | Path | None = None,
 ) -> dict:
     """Calcula os números finais da partição e, se pedido, grava um JSON."""
     dispositivo, model, cfg, tokenizer, estado = _preparar_avaliacao(
-        caminho_checkpoint, device, work_dir
+        caminho_checkpoint, device, work_dir, caminho_tokenizador
     )
     corpus = localizar_corpus(cfg.run.work_dir)
     ids = preparar(split, corpus, tokenizer, cfg.abspath(cfg.data.preprocessed_dir)).ids
 
-    loader = criar_dataloader(
-        ids,
-        batch_size=cfg.data.batch_size,
-        max_length=cfg.data.context_length,
-        stride=cfg.data.stride,
-        shuffle=False,
-        drop_last=False,
-        num_workers=cfg.data.num_workers,
-        seed=cfg.run.seed,
-    )
-
-    bpb, perda, ppl, n_tokens, n_bytes = bits_por_byte(
-        model, loader, dispositivo, bytes_por_token(tokenizer), max_lotes
+    bpb, perda, ppl, n_tokens, n_bytes = bpb_de_ids(
+        model, cfg, dispositivo, tokenizer, ids, max_lotes
     )
 
     resultado = {
@@ -195,6 +284,8 @@ def avaliar_texto(
     max_lotes: int | None = None,
     saida: str | Path | None = None,
     work_dir: str | Path | None = None,
+    caminho_tokenizador: str | Path | None = None,
+    formato: str = "auto",
 ) -> dict:
     """BPB de um arquivo de texto externo, no mesmo critério da validação.
 
@@ -210,30 +301,12 @@ def avaliar_texto(
     caminho_texto = Path(caminho_texto)
     texto = caminho_texto.read_text(encoding="utf-8")
     dispositivo, model, cfg, tokenizer, estado = _preparar_avaliacao(
-        caminho_checkpoint, device, work_dir
+        caminho_checkpoint, device, work_dir, caminho_tokenizador
     )
 
-    ids = tokenizer.encode(texto)
-    contexto = cfg.data.context_length
-    if len(ids) <= contexto:
-        raise ValueError(
-            f"o arquivo tem {len(ids)} tokens, insuficiente para uma janela de "
-            f"{contexto}; a primeira janela precisa de {contexto + 1}"
-        )
-
-    loader = criar_dataloader(
-        ids,
-        batch_size=cfg.data.batch_size,
-        max_length=contexto,
-        stride=cfg.data.stride,
-        shuffle=False,
-        drop_last=False,
-        num_workers=cfg.data.num_workers,
-        seed=cfg.run.seed,
-    )
-
-    bpb, perda, ppl, n_tokens, n_bytes = bits_por_byte(
-        model, loader, dispositivo, bytes_por_token(tokenizer), max_lotes
+    ids = texto_para_ids(tokenizer, texto, formato)
+    bpb, perda, ppl, n_tokens, n_bytes = bpb_de_ids(
+        model, cfg, dispositivo, tokenizer, ids, max_lotes
     )
 
     resultado = {
@@ -241,10 +314,11 @@ def avaliar_texto(
         "split": "texto",
         "arquivo": str(caminho_texto),
         "checkpoint": str(caminho_checkpoint),
+        "formato": formato,
         "passos_treinados": int(estado["passo"]),
         "parametros": model.contar_parametros(),
         "parametros_ativos": model.contar_parametros_ativos(),
-        "contexto": contexto,
+        "contexto": cfg.data.context_length,
         "tokens_no_arquivo": len(ids),
         "bytes_do_arquivo": len(texto.encode("utf-8")),
         "loss": perda,
@@ -287,11 +361,31 @@ def main() -> None:
         default=None,
         help="sobrepõe o diretório de trabalho gravado no checkpoint",
     )
+    p.add_argument(
+        "--tokenizer",
+        default=None,
+        help=(
+            "caminho do tokenizer.json; por padrão usa o do corpus e, se ele não "
+            "existir, o tokenizer_16k do repositório"
+        ),
+    )
+    p.add_argument(
+        "--formato",
+        default="auto",
+        choices=["auto", "corrido", "linhas"],
+        help=(
+            "com --texto: auto usa linhas quando há marcador <|endoftext|> no "
+            "arquivo e corrido quando não há; linhas trata cada documento "
+            "separadamente e insere o marcador, como no corpus"
+        ),
+    )
     p.add_argument("--saida", default=None, help="caminho do JSON de resultado")
     args = p.parse_args()
 
     if args.texto and args.split:
         p.error("use --texto ou --split, não os dois")
+    if args.formato != "auto" and not args.texto:
+        p.error("--formato só vale com --texto")
     if args.texto:
         avaliar_texto(
             args.texto,
@@ -300,6 +394,8 @@ def main() -> None:
             max_lotes=args.max_lotes,
             saida=args.saida,
             work_dir=args.work_dir,
+            caminho_tokenizador=args.tokenizer,
+            formato=args.formato,
         )
         return
 
@@ -310,6 +406,7 @@ def main() -> None:
         max_lotes=args.max_lotes,
         saida=args.saida,
         work_dir=args.work_dir,
+        caminho_tokenizador=args.tokenizer,
     )
 
 

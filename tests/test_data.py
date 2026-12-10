@@ -17,12 +17,14 @@ import torch
 
 from src.data import (
     SEP,
+    TOKENIZADOR_DO_REPOSITORIO,
     Corpus,
     GPTDatasetTokens,
     contar_palavras,
     criar_dataloader,
     ler_documentos,
     localizar_corpus,
+    localizar_tokenizador,
     preparar,
     pre_tokenizar,
     verificar_metadados,
@@ -208,6 +210,24 @@ def test_localiza_corpus_direto_na_work_dir(tmp_path):
 def test_corpus_ausente_falha(tmp_path):
     with pytest.raises(FileNotFoundError):
         localizar_corpus(tmp_path)
+
+
+def test_tokenizador_cai_para_o_do_repositorio(tmp_path):
+    """Sem corpus, vale o `tokenizer_16k` versionado, e não a pasta de 287 MB."""
+    caminho = localizar_tokenizador(tmp_path)
+    assert caminho == TOKENIZADOR_DO_REPOSITORIO
+    assert caminho.exists()
+
+
+def test_tokenizador_explicito_tem_precedencia(tmp_path):
+    falso = tmp_path / "meu_tokenizer.json"
+    falso.write_text("{}", encoding="utf-8")
+    assert localizar_tokenizador(tmp_path, falso) == falso
+
+
+def test_tokenizador_explicito_ausente_falha(tmp_path):
+    with pytest.raises(FileNotFoundError, match="não encontrado"):
+        localizar_tokenizador(tmp_path, tmp_path / "nada.json")
 
 
 def test_metadados_conferem_quando_a_ordem_e_a_do_txt(tmp_path):

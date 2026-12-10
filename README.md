@@ -59,6 +59,15 @@ Os CSVs do E1 e do E3 leem cerca de 0,008 acima desta tabela. Foram gerados em
 a tabela e os JSONs vêm de `evaluate.py`, que sempre ponderou por token. Os CSVs
 do E2, do E4 e do E5, gerados com o código atual, fecham iguais à avaliação.
 
+Os cinco treinos usam precisão mista com `GradScaler`, atenção por
+`scaled_dot_product_attention` e AdamW fundido. O `torch.compile` está no
+benchmark, onde o conjunto completo chega a 178.688 tokens/s contra 46.909 da
+base, mas os YAMLs dos cinco experimentos ficam com `compile: false`, e os
+treinos entregues rodaram sem ele. A diferença de treino com e sem compilação
+não foi medida; o que está medido é o custo de cada variante em
+`logs/benchmark.csv`, com 14.291 MB de pico na base e 7.832 MB no conjunto
+completo, 45% menos memória.
+
 ## Extrapolação de contexto
 
 O RoPE avalia além dos 256 tokens de treino sem ajuste fino, e o vanilla não
@@ -102,6 +111,7 @@ para o especialista 4, e 27% dos da vírgula vão para o especialista 1.
 
 ```
 src/          modelo, dados, treino, avaliação
+app.py        interface local no Streamlit
 configs/      um YAML por experimento
 tests/        testes de shapes, máscara causal, parâmetros e retomada
 logs/         CSV de cada treino, versionados
@@ -123,8 +133,10 @@ compartilhado pelo professor, descrito em [docs/corpus-readme.md](docs/corpus-re
 ## Como reproduzir
 
 Verificado localmente em 20/11/2026, em CPU, com o corpus e o tokenizador em
-`WORK_DIR/corpus/`. O pré-processamento é feito uma vez e reutilizado; sem ele,
-todo comando falha com uma mensagem de caminho ausente.
+`WORK_DIR/corpus/`. O pré-processamento é feito uma vez e reutilizado; sem o
+corpus, só o treino e a avaliação de uma partição falham, porque dependem dos
+ids pré-tokenizados. A avaliação de um arquivo externo e a geração usam o
+`tokenizer_16k/` do repositório quando o corpus não está na máquina.
 
 ```bash
 # 1. Pré-tokenização e conferência contra o .parquet (uma vez, ~2 min)
@@ -146,7 +158,10 @@ python -m src.run_session --config configs/e1_vanilla.yaml --max-hours 3
 python -m src.evaluate --checkpoint checkpoints/e1_vanilla_ultimo.pt \
     --saida logs/e1_avaliacao.json
 
-# 6b. BPB de um arquivo de texto externo, no teste liberado depois do prazo
+# 6b. BPB de um arquivo de texto externo, no teste liberado depois do prazo.
+# --formato auto detecta o formato: com marcador <|endoftext|> entre documentos
+# usa a codificação do corpus, sem marcador lê corrido. Sem corpus na máquina,
+# acrescente --tokenizer tokenizer_16k/tokenizer.json.
 python -m src.evaluate --checkpoint checkpoints/e1_vanilla_ultimo.pt \
     --texto teste.txt --saida logs/e1_avaliacao_teste.json
 
@@ -162,6 +177,22 @@ python -m src.extrapolacao --checkpoint checkpoints/e4_rope_ultimo.pt \
 O runner retoma do último checkpoint sozinho. Para recomeçar do zero, apague
 `WORK_DIR/checkpoints/` ou passe `--sem-retomar`.
 
+## Interface local
+
+A interface mostra a geração e o BPB sem linha de comando. Ela chama as mesmas
+funções da CLI, `gerar` e `bpb_de_ids`, e precisa apenas do repositório e dos
+checkpoints: o tokenizador vem de `tokenizer_16k/` e o corpus não é necessário.
+
+```powershell
+pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+O navegador abre em `http://localhost:8501`. A pasta dos checkpoints é escolhida
+na barra lateral e já vem preenchida com a primeira existente entre
+`checkpoints/` e as cópias do Drive em `Meu Drive/LLM_Final/checkpoints`. A aba
+"BPB de um texto" aceita texto colado e devolve o mesmo número do `evaluate.py`.
+
 ## Checkpoints e hashes
 
 E1 e E3 foram treinados em 20/11/2026 e o E2 e o E4 em 02/12/2026, na T4 do
@@ -172,7 +203,7 @@ validação, sem partição de teste; todo BPB reportado é de validação.
 
 | Modelo | Arquivo | SHA-256 | Loss val | BPB validação |
 |---|---|---|---|---|
-| E1 | `e1_vanilla_ultimo.pt` | `51d1179b5007aa05176d43759e57e05a9d978e02524a32cc64a0298d137e08fb` | 4,9350 | 1,4231 |
+| E1 | `e1_vanilla_ultimo.pt` | `b05d2d285e01c6bb88b5bf82170029a05fb78b7692823aac30b6468b77982449` | 4,9350 | 1,4231 |
 | E2 | `e2_moe_h512_ultimo.pt` | `0015e4d503c7cc812ba819ee317e131d1548d6e440b2ffd04239011a030a9ac6` | 4,8820 | 1,4078 |
 | E3 | `e3_moe_h128_ultimo.pt` | `a354e2a40ba3a3e0959205f4bb19541c4fa5ab3066e00229e772c6eecf6b2723` | 4,9173 | 1,4180 |
 | E4 | `e4_rope_ultimo.pt` | `bc7c89824ffd65cdf14816f92e1579268abfe0d88cec508b23bf7cc79c73339c` | 4,6892 | 1,3522 |
@@ -184,10 +215,18 @@ causa provável está no roteamento: o top-2 decide por `argmax`, e uma diferen�
 numérica mínima entre sessões pode trocar o especialista escolhido no início do
 treino e mudar a trajetória. O E4 não tem roteamento e não sofre disso.
 
+O arquivo do E1 no Drive foi regravado em 26/11/2026 por uma sessão que retomou
+o treino já terminado e salvou o estado outra vez, sem novo passo: o checkpoint
+guarda o passo 837 e o `GradScaler` com `growth_tracker` 837 e escala 65536, sem
+nenhum overflow nas 27,4M amostras. A regravação mudou 64 bytes e, com eles, o
+hash. O hash da tabela é o do arquivo entregue; a perda de 4,9350 é a do CSV de
+20/11, e a avaliação desse arquivo em 10/12/2026, em CPU, devolveu 4,9350 e BPB
+1,4231 sobre os mesmos 1.575.936 tokens e 7.884.234 bytes.
+
 ## Documentos
 
 - [PLANO.md](PLANO.md): desenho experimental, etapas e riscos.
-- [TASKS.md](TASKS.md): 50 tarefas em ordem, com status.
+- [TASKS.md](TASKS.md): 53 tarefas em ordem, com status.
 - [docs/enunciado-classroom.md](docs/enunciado-classroom.md): texto da atividade no Classroom.
 - [docs/enunciado-oficial.pdf](docs/enunciado-oficial.pdf): enunciado completo da atividade.
 - [docs/corpus-readme.md](docs/corpus-readme.md): descrição do corpus e do tokenizador.

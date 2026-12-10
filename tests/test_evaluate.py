@@ -15,8 +15,20 @@ import torch
 import torch.nn.functional as F
 
 from apoio import config_sintetica
-from src.data import criar_dataloader, localizar_corpus, preparar, TokenizadorUFCG
-from src.evaluate import avaliar_checkpoint, avaliar_texto, bits_por_byte, bytes_por_token
+from src.data import (
+    TOKENIZADOR_DO_REPOSITORIO,
+    criar_dataloader,
+    localizar_corpus,
+    preparar,
+    TokenizadorUFCG,
+)
+from src.evaluate import (
+    avaliar_checkpoint,
+    avaliar_texto,
+    bits_por_byte,
+    bytes_por_token,
+    texto_para_ids,
+)
 from src.model import GPTModel
 from src.seeds import set_seed
 from src.train import treinar
@@ -131,3 +143,92 @@ def test_avaliar_texto_mede_arquivo_externo(projeto_sintetico, tmp_path):
     curto.write_text(tokenizer.decode(ids[:3]), encoding="utf-8")
     with pytest.raises(ValueError, match="insuficiente"):
         avaliar_texto(curto, resumo["checkpoint"], device="cpu")
+
+
+def test_texto_para_ids_linhas_põe_um_separador_entre_documentos(projeto_sintetico):
+    """O formato `linhas` reproduz a codificação do corpus, com eot no lugar da quebra."""
+    raiz, vocab = projeto_sintetico
+    corpus = localizar_corpus(config_sintetica(raiz, vocab, max_steps=1).run.work_dir)
+    tokenizer = TokenizadorUFCG(corpus.tokenizer)
+
+    texto = "primeiro documento\nsegundo documento\n"
+    esperado = (
+        tokenizer.encode("primeiro documento")
+        + [tokenizer.eot_id]
+        + tokenizer.encode("segundo documento")
+        + [tokenizer.eot_id]
+    )
+
+    assert texto_para_ids(tokenizer, texto, "linhas") == esperado
+    assert texto_para_ids(tokenizer, texto, "corrido") == tokenizer.encode(texto)
+
+    # Arquivo no formato do corpus, com a linha do marcador entre documentos.
+    com_marcador = "primeiro documento\n<|endoftext|>\nsegundo documento\n"
+    assert texto_para_ids(tokenizer, com_marcador, "linhas") == esperado
+
+    # Documento de várias linhas não é partido: só o marcador separa.
+    multilinha = "primeiro\ndocumento\n<|endoftext|>\nsegundo"
+    esperado_multilinha = (
+        tokenizer.encode("primeiro\ndocumento")
+        + [tokenizer.eot_id]
+        + tokenizer.encode("segundo")
+        + [tokenizer.eot_id]
+    )
+    assert texto_para_ids(tokenizer, multilinha, "linhas") == esperado_multilinha
+
+
+def test_formato_auto_escolhe_pelo_marcador():
+    """Sem marcador, lê corrido; com marcador, aplica a codificação do corpus."""
+    tokenizer = TokenizadorUFCG(TOKENIZADOR_DO_REPOSITORIO)
+
+    sem_marcador = "um texto qualquer\nem duas linhas"
+    assert texto_para_ids(tokenizer, sem_marcador, "auto") == tokenizer.encode(sem_marcador)
+
+    com_marcador = "um documento\n<|endoftext|>\noutro documento"
+    esperado = (
+        tokenizer.encode("um documento")
+        + [tokenizer.eot_id]
+        + tokenizer.encode("outro documento")
+        + [tokenizer.eot_id]
+    )
+    assert texto_para_ids(tokenizer, com_marcador, "auto") == esperado
+
+
+def test_texto_para_ids_linhas_reproduz_a_validacao(projeto_sintetico):
+    """A codificação do `val.txt` pelo formato `linhas` é idêntica à do `.npy`."""
+    raiz, vocab = projeto_sintetico
+    cfg = config_sintetica(raiz, vocab, max_steps=1)
+    corpus = localizar_corpus(cfg.run.work_dir)
+    tokenizer = TokenizadorUFCG(corpus.tokenizer)
+    ids = preparar("val", corpus, tokenizer, cfg.abspath(cfg.data.preprocessed_dir)).ids
+    texto = corpus.val_txt.read_text(encoding="utf-8")
+
+    assert texto_para_ids(tokenizer, texto, "linhas") == ids.tolist()
+
+
+def test_avaliar_texto_aceita_tokenizador_explicito(projeto_sintetico, tmp_path):
+    """O caminho do tokenizador pode vir de fora, sem depender de onde está o corpus."""
+    raiz, vocab = projeto_sintetico
+    cfg = config_sintetica(raiz, vocab, max_steps=4)
+    resumo = treinar(cfg, log_every=2)
+    corpus = localizar_corpus(cfg.run.work_dir)
+    tokenizer = TokenizadorUFCG(corpus.tokenizer)
+    ids = preparar("val", corpus, tokenizer, cfg.abspath(cfg.data.preprocessed_dir)).ids
+    arquivo = tmp_path / "texto.txt"
+    arquivo.write_text(
+        tokenizer.decode(ids[: 3 * cfg.data.context_length]), encoding="utf-8"
+    )
+
+    resultado = avaliar_texto(
+        arquivo, resumo["checkpoint"], device="cpu", caminho_tokenizador=corpus.tokenizer
+    )
+
+    assert 0 < resultado["bpb"] < 100
+
+    with pytest.raises(FileNotFoundError, match="não encontrado"):
+        avaliar_texto(
+            arquivo,
+            resumo["checkpoint"],
+            device="cpu",
+            caminho_tokenizador=tmp_path / "ausente.json",
+        )

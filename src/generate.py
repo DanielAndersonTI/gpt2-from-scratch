@@ -20,7 +20,7 @@ from dataclasses import replace
 import torch
 
 from src.evaluate import carregar_modelo
-from src.data import localizar_corpus, TokenizadorUFCG
+from src.data import localizar_tokenizador, TokenizadorUFCG
 from src.logging_utils import utc_now
 from src.seeds import set_seed
 
@@ -127,6 +127,14 @@ def main() -> None:
         default=None,
         help="sobrepõe o diretório de trabalho gravado no checkpoint",
     )
+    p.add_argument(
+        "--tokenizer",
+        default=None,
+        help=(
+            "caminho do tokenizer.json; por padrão usa o do corpus e, se ele não "
+            "existir, o tokenizer_16k do repositório"
+        ),
+    )
     p.add_argument("--saida", default=None, help="arquivo JSONL com as amostras")
     args = p.parse_args()
 
@@ -138,8 +146,7 @@ def main() -> None:
     model, cfg = carregar_modelo(args.checkpoint, torch.device(device))
     if args.work_dir is not None:
         cfg = replace(cfg, run=replace(cfg.run, work_dir=args.work_dir))
-    corpus = localizar_corpus(cfg.run.work_dir)
-    tokenizer = TokenizadorUFCG(corpus.tokenizer)
+    tokenizer = TokenizadorUFCG(localizar_tokenizador(cfg.run.work_dir, args.tokenizer))
 
     prompts = args.prompt or cfg.logging.prompts
     resultados = []

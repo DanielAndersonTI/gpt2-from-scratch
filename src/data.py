@@ -34,6 +34,13 @@ from torch.utils.data import DataLoader, Dataset
 SEP = "\n<|endoftext|>\n"
 EOT = "<|endoftext|>"
 
+# Tokenizador de referência, versionado junto com o código. Serve de queda
+# quando o corpus não está na máquina, como na geração e na avaliação de um
+# arquivo externo. O tokenizador do treino não está no Git por acaso: sem ele,
+# os checkpoints não podem ser lidos fora do Colab.
+RAIZ_DO_PROJETO = Path(__file__).resolve().parents[1]
+TOKENIZADOR_DO_REPOSITORIO = RAIZ_DO_PROJETO / "tokenizer_16k" / "tokenizer.json"
+
 
 # ---------------------------------------------------------------------------
 # Utilidades
@@ -151,6 +158,43 @@ def localizar_corpus(work_dir: str | Path) -> Corpus:
         val_txt=raiz / "val.txt",
         train_parquet=raiz / "train.parquet",
         val_parquet=raiz / "val.parquet",
+    )
+
+
+def localizar_tokenizador(
+    work_dir: str | Path | None = None,
+    caminho: str | Path | None = None,
+) -> Path:
+    """Caminho do `tokenizer.json`, com queda para o do repositório.
+
+    A ordem é: caminho explícito, tokenizador do corpus em `work_dir`, e por fim
+    o `tokenizer_16k/` versionado. A queda é o que permite avaliar um arquivo de
+    texto e gerar amostras com apenas o checkpoint e o repositório, sem a pasta
+    do corpus, que tem 287 MB e não entra no Git.
+
+    A queda só é segura quando o tokenizador do repositório é o mesmo do
+    treino, o que vale para os cinco experimentos: todos usam o de referência
+    de 16k. Um checkpoint treinado com outro vocabulário precisa de `caminho`.
+    """
+    if caminho is not None:
+        caminho = Path(caminho)
+        if not caminho.exists():
+            raise FileNotFoundError(f"tokenizer.json não encontrado em {caminho}")
+        return caminho
+
+    if work_dir is not None:
+        try:
+            return localizar_corpus(work_dir).tokenizer
+        except FileNotFoundError:
+            pass
+
+    if TOKENIZADOR_DO_REPOSITORIO.exists():
+        return TOKENIZADOR_DO_REPOSITORIO
+
+    raise FileNotFoundError(
+        "tokenizer.json não encontrado: nem em "
+        f"{Path(work_dir) if work_dir is not None else '(work_dir ausente)'}, "
+        f"nem em {TOKENIZADOR_DO_REPOSITORIO}"
     )
 
 
