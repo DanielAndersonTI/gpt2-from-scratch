@@ -14,7 +14,7 @@ Entrega: 14 de dezembro de 2026, 23:59.
 | Fase | Situação |
 |---|---|
 | 0. Fundação | concluída |
-| 1. Dados | concluída, exceto a comparação com o `tiktoken` |
+| 1. Dados | concluída, com a fertilidade comparada ao `tiktoken` |
 | 2. Modelo | concluída |
 | 3. Treino | concluída; as quatro otimizações medidas na T4 |
 | 4. Benchmark | concluída |
@@ -22,7 +22,7 @@ Entrega: 14 de dezembro de 2026, 23:59.
 | 5b. E5, três épocas | treinado e avaliado |
 | 6. MoE | duas variantes treinadas e analisadas |
 | 7. RoPE | concluída, com a extrapolação de contexto |
-| 8. Avaliação | os quatro BPB medidos e o roteamento analisado |
+| 8. Avaliação | os cinco BPB medidos e o roteamento analisado |
 | 9. Artigo e oral | pendente |
 
 O acompanhamento detalhado, tarefa por tarefa, está em [TASKS.md](TASKS.md). O
@@ -34,6 +34,10 @@ E1 a E4 usam o tokenizador de referência de 16k, contexto de 256 tokens,
 27,4M tokens de treino e semente 123, 837 passos cada, em 5 a 7 minutos na T4
 do Colab. O E5 repete o E1 com 2511 passos, ou 82,3M tokens, cerca de três
 épocas, em 15 minutos.
+
+O tokenizador de 16k precisa de 1,373 token por palavra na validação, contra
+2,429 do tokenizador do GPT-2 no mesmo texto, 43,5% menos tokens. A medição
+está em [docs/corpus-readme.md](docs/corpus-readme.md).
 
 | ID | Modelo | Parâmetros totais / ativos | Loss val | BPB val | Log |
 |---|---|---|---|---|---|

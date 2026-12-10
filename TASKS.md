@@ -1,8 +1,8 @@
 # Tarefas — GPT-2 do zero em português (pós-graduação)
 
-Atualizado em 2026-12-10. Progresso: 42 de 53 concluídas, 1 em andamento. Prazo final: 14 de dezembro de 2026, 23:59.
+Atualizado em 2026-12-10. Progresso: 44 de 53 concluídas. Faltam 7 da construção. T49 foi cancelada pelo professor e T53 fica para o dia da apresentação. Prazo final: 14 de dezembro de 2026, 23:59.
 
-Marcas: `[ ]` pendente, `[~]` em andamento, `[x]` feito, `[!]` bloqueado. A ordem é a de execução, e cada tarefa só começa quando a anterior fecha. O tempo de GPU aparece marcado; o restante é trabalho de escrita, teste e revisão.
+Marcas: `[ ]` pendente, `[~]` em andamento, `[x]` feito, `[!]` bloqueado, `[–]` fora da construção. A ordem é a de execução, e cada tarefa só começa quando a anterior fecha. O tempo de GPU aparece marcado; o restante é trabalho de escrita, teste e revisão.
 
 Total: 48 a 51 h de trabalho e cerca de 3 h 40 de GPU.
 
@@ -22,7 +22,7 @@ Total: 48 a 51 h de trabalho e cerca de 3 h 40 de GPU.
 | ID | Tarefa | Entregável | Tempo | Status |
 |---|---|---|---|---|
 | T07 | Validar o corpus e conferir as contagens do professor | 27.451.491 tokens de treino, 1.576.142 de validação | 20 min | `[x]` |
-| T08 | Wrapper do tokenizador de 16k e fertilidade contra a referência (1,37) e contra o `tiktoken` gpt2 | tabela de fertilidade | 40 min | `[~]` |
+| T08 | Wrapper do tokenizador de 16k e fertilidade contra a referência (1,37) e contra o `tiktoken` gpt2 | tabela de fertilidade | 40 min | `[x]` |
 | T09 | Pré-tokenização de treino e validação para `.npy` em `uint16` | ids em disco, reutilizáveis | 20 min | `[x]` |
 | T10 | Offsets de documento e junção com metadados (`sigla_centro`) | cada janela sabe de que documento veio | 50 min | `[x]` |
 | T11 | Dataset de janelas + teste de igualdade com o `GPTDatasetV1` do livro | janelas idênticas, verificado | 30 min | `[x]` |
@@ -91,11 +91,11 @@ Total: 48 a 51 h de trabalho e cerca de 3 h 40 de GPU.
 |---|---|---|---|---|
 | T40 | `evaluate.py` com o mesmo BPB do professor e teste de igualdade contra a função do notebook | script que o professor roda na oral | 1 h | `[x]` |
 | T41 | `generate.py` com temperatura, top-k e top-p | amostras dos três prompts | 1 h | `[x]` |
-| T42 | README final: um comando por experimento, tabela de resultados e hashes | reprodutibilidade documentada | 1 h 30 | `[ ]` |
+| T42 | README final: um comando por experimento, tabela de resultados e hashes | reprodutibilidade documentada | 1 h 30 | `[x]` |
 | T43 | Rodar do zero em sessão limpa e conferir os números | entrega verificada | 1 h | `[ ]` |
 | T51 | `--tokenizer` e `--formato linhas` no `evaluate.py`, `--tokenizer` no `generate.py` e queda para o `tokenizer_16k` do repositório | teste do professor roda sem o corpus | 1 h | `[x]` |
 | T52 | `app.py` com geração e BPB no Streamlit | interface local para a arguição | 2 h | `[x]` |
-| T53 | Ensaio do BPB sobre `val.txt` e sobre a outra máquina | comando do dia conferido | 1 h | `[ ]` |
+| T53 | Ensaio do BPB sobre `val.txt` e sobre a outra máquina | dia da apresentação; fora da construção | 1 h | `[–]` |
 
 ## Fase 9 — Artigo e oral (12 a 16 h)
 
@@ -106,7 +106,7 @@ Total: 48 a 51 h de trabalho e cerca de 3 h 40 de GPU.
 | T46 | Resultados e figuras | seção escrita | 3 h | `[ ]` |
 | T47 | Trabalhos relacionados, limitações e ameaças à validade | seção escrita | 2 h | `[ ]` |
 | T48 | Revisão, checklist e compilação no modelo SBC | PDF de até 8 páginas | 2 h | `[ ]` |
-| T49 | Slides de 10 minutos | apresentação | 1 h 30 | `[ ]` |
+| T49 | Slides de 10 minutos | cancelada pelo professor | 1 h 30 | `[–]` |
 | T50 | Ensaio da oral com as perguntas da rubrica | defesa preparada | 1 h 30 | `[ ]` |
 
 ## Estimativa com automação
@@ -205,3 +205,5 @@ Ao fechar cada fase, eu escrevo a seção, você revisa, e o registro abaixo rec
 - 2026-12-10: T51 e T52 concluídas. `src/data.py` ganhou `localizar_tokenizador`, que aceita um caminho explícito, procura o tokenizador do corpus e, se não houver corpus, usa o `tokenizer_16k/` versionado; o `evaluate.py` e o `generate.py` passaram a usá-lo, com as opções `--tokenizer` e, no `evaluate.py`, `--formato linhas`, que trata cada linha como documento e insere `<|endoftext|>`, e descarta as linhas que são só o marcador. `bpb_de_ids` e `texto_para_ids` concentram a conta, para a CLI e a interface não divergirem. Ensaio de portabilidade: o E5 avaliado sobre os 300 primeiros documentos de `val.txt`, sem `--work-dir` e sem corpus na máquina, deu BPB 1,2282 sobre 493.242 tokens e 2.500.013 bytes. É um recorte dos primeiros documentos, não a validação estratificada, então não se compara ao 1,1774; o que ele confirma é o caminho, do checkpoint ao número. `app.py` escrito com duas abas, geração e BPB, testado com o AppTest do Streamlit: geração de 10 tokens no E1 e BPB 1,7453 sobre 11.733 caracteres. O DataLoader da interface roda com `num_workers=0`, porque o Streamlit executa o script numa thread e, no Windows, os processos do DataLoader não sobem a partir dela. O hash do E1 no README foi corrigido para o do arquivo entregue, `b05d2d28...b77982449`; o arquivo foi regravado em 26/11 por uma sessão que retomou o treino terminado, sem novo passo, e a nota no README explica os 64 bytes de diferença. 120 testes passam.
 - 2026-12-10: conferência do E1 e ajuste de memória. A avaliação do checkpoint entregue do E1, em CPU, devolveu loss 4,9350, perplexidade 139,07 e BPB 1,4231 sobre 1.575.936 tokens e 7.884.234 bytes, idênticos à tabela do README, o que confirma que a regravação de 26/11 não mudou os pesos. A primeira tentativa travou o VS Code: com o lote da configuração, 128 janelas de 256 tokens e vocabulário de 16 mil, os logits de um lote ocupam 2,1 GB em `float32`. `bpb_de_ids` passou a limitar o lote a 16 em CPU, e o pico caiu para 750 MB. A interface foi retestada depois disso e devolveu os mesmos números. A suíte completa fecha em 122 testes.
 - 2026-12-10: `app.py` refeito como tela de conversa, no lugar das duas abas. As mensagens vão para `st.chat_message` e o campo de envio para `st.chat_input`; o painel de configurações e a medição de BPB passaram a ser diálogos, abertos pelos botões do topo. O estado dos widgets do diálogo usa chaves `form_*` e é copiado para a configuração persistida só no botão Aplicar, porque o Streamlit apaga o estado de widget que sai da tela e os ajustes se perdiam ao fechar o painel. O cache de checkpoint guarda dois modelos, e não cinco, para não ocupar 750 MB ao trocar de variante. O AppTest confirma geração, a persistência da temperatura ao reabrir o painel e BPB 1,5055 sobre 20 mil caracteres de `amostra.txt` no E1; os 122 testes seguem passando. A paleta é a da página institucional da UFCG, azul `#2864AE`, amarelo `#FABD10` e laranja `#EF5E25`, já que não há manual de marca do Virtus publicado, e o texto da interface foi traduzido para o inglês. O primeiro teste no navegador mostrou os botões e o campo de escrita pretos com rótulo escuro: o Streamlit seguia o modo escuro do navegador, e o CSS não mudava as cores dos componentes. `.streamlit/config.toml` fixa o tema claro, as cores da UFCG e a barra mínima, e o CSS passou a esconder a barra do Streamlit, o botão de publicação e o indicador de execução, além de estilizar botões, campo de escrita e o balão do usuário. O AppTest roda de novo com os rótulos em inglês.
+- 2026-12-10: T08 concluída. A fertilidade foi medida nos 1.152 documentos da validação, 1.146.783 palavras e 7.882.391 bytes, com cada documento codificado separadamente e sem marcadores especiais. O BPE de 16k precisa de 1.574.990 tokens, ou 1,373 token por palavra, contra 2.785.704 tokens do tokenizador do GPT-2, ou 2,429 por palavra: 43,5% menos tokens para o mesmo texto. O GPT-2 foi medido com `tiktoken.get_encoding("gpt2")` e `encode_ordinary`. A tabela ficou em `docs/corpus-readme.md`, seção de fertilidade, e o README cita o resultado. O 1,373 confere com o 1,37 registrado no treino.
+- 2026-12-10: T42 concluída. O README foi revisado nos cinco pontos que faltavam: a fase de dados deixou de dizer que a comparação com o `tiktoken` estava pendente, a fase de avaliação passou a dizer cinco BPB e não quatro, e a seção de experimentos ganhou a fertilidade contra o tokenizador do GPT-2, apontando para `docs/corpus-readme.md`. Os comandos de reprodução, a tabela de resultados, os hashes e a seção da interface já estavam fechados.

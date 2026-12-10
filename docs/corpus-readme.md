@@ -25,6 +25,24 @@ Há ainda um conjunto de teste, com o mesmo tamanho da validação, que será li
 
 Uma introdução tem em média cerca de 970 palavras (mediana de 720). Com o tokenizador de 16k, a fertilidade é de cerca de 1,37 token por palavra (1,51 com 8k e 1,29 com 32k).
 
+### Fertilidade contra o tokenizador do GPT-2
+
+O tokenizador do corpus fatia o português em menos pedaços que o tokenizador do
+GPT-2, treinado em inglês. A tabela mede os dois no mesmo texto: os 1.152
+documentos da validação, 1.146.783 palavras e 7.882.391 bytes.
+
+| Tokenizador | Vocabulário | Tokens | Fertilidade (tokens/palavra) | Bytes por token |
+|---|---|---|---|---|
+| BPE treinado no corpus | 16.000 | 1.574.990 | 1,373 | 5,01 |
+| GPT-2 (`tiktoken`, inglês) | 50.257 | 2.785.704 | 2,429 | 2,83 |
+
+Cada documento foi codificado separadamente, sem marcadores especiais, e a
+palavra é a sequência separada por espaço. O GPT-2 foi medido com
+`tiktoken.get_encoding("gpt2")` e `encode_ordinary`. O tokenizador do corpus
+precisa de 43,5% menos tokens para o mesmo texto, então cada janela de 256
+tokens cobre mais bytes e o orçamento de tokens rende mais texto. A fertilidade
+de 1,373 bate com a de 1,37 medida no treino.
+
 ## Como o corpus foi preparado
 
 1. Junção das introduções com os metadados dos trabalhos, pelo `id`.
